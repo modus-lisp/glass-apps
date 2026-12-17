@@ -99,7 +99,7 @@
     (values fg bg (and a (lem:attribute-bold a) t))))
 
 ;;; ---- views ------------------------------------------------------------------------------
-(defstruct view x y width height modeline)
+(defstruct view x y width height modeline type border border-shape)
 
 (defclass glass (lem:implementation) ()
   (:default-initargs :name :glass :redraw-after-modifying-floating-window t))
@@ -120,8 +120,13 @@
 (defmethod lem-if:get-char-height ((i glass)) 1)
 
 (defmethod lem-if:make-view ((i glass) window x y width height use-modeline)
-  (declare (ignore window))
-  (make-view :x x :y y :width width :height height :modeline use-modeline))
+  (make-view :x x :y y :width width :height height :modeline use-modeline
+             :type (cond ((or (lem:floating-window-p window) (lem:attached-window-p window)) :floating)
+                         ((lem:header-window-p window) :header)
+                         (t :tile))
+             :border (let ((b (lem:window-border window))) (and b (< 0 b) b))
+             :border-shape (and (lem:floating-window-p window)
+                                (lem:floating-window-border-shape window))))
 (defmethod lem-if:delete-view ((i glass) view) (declare (ignore view)) nil)
 (defmethod lem-if:clear ((i glass) view)
   (bt2:with-lock-held ((grid-lock *grid*))
@@ -202,7 +207,54 @@
                     (%fg) (%bg)))))
 
 (defmethod lem-if:update-display ((i glass)) nil)
-(defmethod lem-if:redraw-view-after ((i glass) view) (declare (ignore view)) nil)
+;;; Borders, as Lem's ncurses frontend draws them: a box around a floating window (its BORDER
+;;; cells outside the view), a rule left of a tile that does not start at column 0, and one
+;;; under a tile with no modeline.
+(defun %border-colors ()
+  (values (%rgb "#888888" (%fg)) (%bg)))
+
+(defun %draw-border (view)
+  (let* ((b (view-border view))
+         (shape (view-border-shape view))
+         (x0 (- (view-x view) b)) (y0 (- (view-y view) b))
+         (x1 (+ (view-x view) (view-width view) (1- b)))
+         (y1 (+ (view-y view) (view-height view) (if (view-modeline view) 1 0) (1- b))))
+    (multiple-value-bind (fg bg) (%border-colors)
+      (flet ((at (r c ch) (%put *grid* r c (string ch) fg bg nil)))
+        (if (eq shape :left-border)
+            (loop for r from (view-y view) to (1- (+ (view-y view) (view-height view)))
+                  do (at r x0 #\BOX_DRAWINGS_LIGHT_VERTICAL))
+            (progn
+              (loop for c from (1+ x0) below x1
+                    do (at y0 c #\BOX_DRAWINGS_LIGHT_HORIZONTAL)
+                       (at y1 c #\BOX_DRAWINGS_LIGHT_HORIZONTAL))
+              (loop for r from (1+ y0) below y1
+                    do (at r x0 #\BOX_DRAWINGS_LIGHT_VERTICAL)
+                       (at r x1 #\BOX_DRAWINGS_LIGHT_VERTICAL))
+              (if (eq shape :drop-curtain)
+                  (progn (at y0 x0 #\BOX_DRAWINGS_LIGHT_VERTICAL_AND_RIGHT)
+                         (at y0 x1 #\BOX_DRAWINGS_LIGHT_VERTICAL_AND_LEFT))
+                  (progn (at y0 x0 #\BOX_DRAWINGS_LIGHT_DOWN_AND_RIGHT)
+                         (at y0 x1 #\BOX_DRAWINGS_LIGHT_DOWN_AND_LEFT)))
+              (at y1 x0 #\BOX_DRAWINGS_LIGHT_UP_AND_RIGHT)
+              (at y1 x1 #\BOX_DRAWINGS_LIGHT_UP_AND_LEFT)))))))
+
+(defmethod lem-if:redraw-view-after ((i glass) view)
+  (bt2:with-lock-held ((grid-lock *grid*))
+    (when (view-border view) (%draw-border view))
+    (when (eq (view-type view) :tile)
+      (multiple-value-bind (fg bg) (%border-colors)
+        (when (< 0 (view-x view))
+          (loop for r from (max 0 (1- (view-y view)))
+                  to (+ (view-y view) (view-height view))
+                do (%put *grid* r (1- (view-x view))
+                         (string #\BOX_DRAWINGS_LIGHT_VERTICAL) fg bg nil)))
+        (when (and (not (view-modeline view))
+                   (< (+ (view-y view) (view-height view)) (grid-rows *grid*)))
+          (%put *grid* (+ (view-y view) (view-height view)) (max 0 (1- (view-x view)))
+                (make-string (+ (view-width view) 2)
+                             :initial-element #\BOX_DRAWINGS_LIGHT_HORIZONTAL)
+                fg bg nil))))))
 
 (defvar *clipboard* "")
 (defmethod lem-if:clipboard-paste ((i glass)) *clipboard*)
