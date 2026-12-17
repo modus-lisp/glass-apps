@@ -9,5 +9,5 @@
 
 (defsystem "lem-glass/desk"
   :description "Lem as the Editor window of the glass desk."
-  :depends-on ("lem-glass" "glass/term")
+  :depends-on ("lem-glass" "glass-term")
   :components ((:file "desk")))
