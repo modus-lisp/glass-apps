@@ -47,7 +47,10 @@
     rows))
 
 (defun %start-lem (cols rows)
-  (if (find-symbol "COROUTINE-CREATE" "COMMON-LISP-USER")
+  "Lem as a coroutine of the desk's thread where the image has them (hosted x64, whose
+   threads share no state), else on its own editor thread (bare x64: a thread allocates in
+   region 0 and may store anywhere)."
+  (if (let ((s (find-symbol "COROUTINES-START" "COMMON-LISP-USER"))) (and s (fboundp s)))
       (start-here :cols cols :rows rows)
       (start :cols cols :rows rows)))
 
