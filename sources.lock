@@ -1,8 +1,13 @@
 # Systems glass-apps needs that a kiln workspace has no checkout of.
 #   NAME URL COMMIT   -- a git source, fetched at that commit
+#   NAME URL COMMIT PATH  -- the directory PATH of one, holding NAME.asd
 #   NAME quicklisp    -- installed by Quicklisp (with its own dependencies) before a build
 lem https://github.com/lem-project/lem.git 26ba3a83a0573f8834468a772ac28c75e06f01e0
 lem-mailbox https://github.com/lem-project/lem-mailbox.git 12d629541da440fadf771b0225a051ae65fa342a
+lem-lisp-mode https://github.com/lem-project/lem.git 26ba3a83a0573f8834468a772ac28c75e06f01e0 extensions/lisp-mode
+lem-lisp-syntax https://github.com/lem-project/lem.git 26ba3a83a0573f8834468a772ac28c75e06f01e0 extensions/lisp-syntax
+lem-process https://github.com/lem-project/lem.git 26ba3a83a0573f8834468a772ac28c75e06f01e0 extensions/process
+micros https://github.com/lem-project/micros.git 08c313476bf436d72bcd5cd8f4e494d9f9323d08
 iterate quicklisp
 closer-mop quicklisp
 trivia quicklisp
