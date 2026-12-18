@@ -22,7 +22,7 @@
 
 (defun receive-event (timeout)
   "Lem's RECEIVE-EVENT (event-queue.lisp), but an empty queue yields to the desk (see
-   lem-glass's main-thread.lisp) where Lem's would wait.  TIMEOUT is in seconds, or NIL."
+   glass-apps' lem/main-thread.lisp) where Lem's would wait.  TIMEOUT is in seconds, or NIL."
   (let ((deadline (and timeout
                        (+ (get-internal-real-time)
                           (round (* timeout internal-time-units-per-second))))))
