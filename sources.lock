@@ -1,0 +1,26 @@
+# Systems glass-apps needs that a kiln workspace has no checkout of.
+#   NAME URL COMMIT   -- a git source, fetched at that commit
+#   NAME quicklisp    -- installed by Quicklisp (with its own dependencies) before a build
+lem https://github.com/lem-project/lem.git 26ba3a83a0573f8834468a772ac28c75e06f01e0
+lem-mailbox https://github.com/lem-project/lem-mailbox.git 12d629541da440fadf771b0225a051ae65fa342a
+iterate quicklisp
+closer-mop quicklisp
+trivia quicklisp
+alexandria quicklisp
+trivial-gray-streams quicklisp
+trivial-types quicklisp
+cl-ppcre quicklisp
+cl-unicode quicklisp
+inquisitor quicklisp
+babel quicklisp
+bordeaux-threads quicklisp
+yason quicklisp
+log4cl quicklisp
+split-sequence quicklisp
+str quicklisp
+usocket quicklisp
+quri quicklisp
+cl-mustache quicklisp
+bt-semaphore quicklisp
+queues quicklisp
+queues.simple-cqueue quicklisp

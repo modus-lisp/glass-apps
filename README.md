@@ -17,7 +17,7 @@ Lem normally runs its command loop on a thread of its own. It does that here whe
 
 Only `lem/core` is loaded, not Lem's `lem` application system, which needs deploy, ncurses and a webview. As a result Lem's extensions are absent too. That includes lisp-mode, which needs micros (its swank).
 
-**Where Lem comes from.** Lem and lem-mailbox are git checkouts from lem-project, placed beside this repo in the workspace. The tested Lem commit is `26ba3a8`. Everything else Lem needs is a Quicklisp release. To build a desk with the Editor:
+**Where Lem comes from.** `sources.lock` names what this repo needs that a workspace has no checkout of. Lem and lem-mailbox are git sources from lem-project, at the commits it gives (Lem `26ba3a8`). Everything else Lem needs is listed by name as a Quicklisp release. kiln reads the file when it builds an image: it fetches the git sources at their commits, and it has Quicklisp install the listed releases that are not installed yet. A checkout of Lem beside this repo in the workspace takes the place of the git source. To build a desk with the Editor:
 
 ```
 kiln t420 --x64 --peas --with=glass-apps/lem ...
