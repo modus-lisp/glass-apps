@@ -103,7 +103,14 @@
     (funcall key "x" :meta t)
     (dolist (k '("d" "e" "s" "c" "r" "i" "b" "e" "-" "b" "i" "n" "d" "i" "n" "g" "s" "Return"))
       (funcall key k))
-    (check "M-x describe-bindings shows the global keymap" (wait-for "global-keymap"))))
+    (check "M-x describe-bindings shows the global keymap" (wait-for "global-keymap"))
+    ;; two buffers: what Lem draws shows only once it says the screen is whole
+    (let ((g (symbol-value (find-symbol "*GRID*" "LEM-GLASS")))
+          (put (symbol-function (find-symbol "%PUT" "LEM-GLASS"))))
+      (funcall put g 0 0 "@@@" 0 0 nil)
+      (check "a draw is not shown before UPDATE-DISPLAY" (not (search "@@@" (grid-text 0))))
+      (funcall (sym "GRID-PUBLISH" "LEM-GLASS") g)
+      (check "...and is after it" (search "@@@" (grid-text 0))))))
 
 (defun run ()
   (setf *failures* 0)

@@ -31,9 +31,11 @@
     (or (and v (boundp v) (symbol-value v)) (glass:default-font))))
 
 (defun %copy-rows (tm g)
-  "Copy G's dirty rows and its cursor into glass-term terminal TM."
-  (let ((rows (grid-take-dirty g))
-        (cols (min (grid-cols g) (glass-term::terminal-cols tm))))
+  "Copy G's dirty rows and its cursor into glass-term terminal TM, all from one screen."
+  (grid-call-with-dirty g (lambda (rows) (%copy-rows-1 tm g rows))))
+
+(defun %copy-rows-1 (tm g rows)
+  (let ((cols (min (grid-cols g) (glass-term::terminal-cols tm))))
     (dolist (r rows)
       (when (< r (glass-term::terminal-rows tm))
         (dotimes (c cols)

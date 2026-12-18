@@ -3,13 +3,14 @@
 ;;;; Lem runs its editor on a thread of its own (LEM-CORE::RUN-EDITOR-THREAD) and asks the
 ;;;; frontend to draw through LEM-IF generics.  Here every draw lands in a grid of cells --
 ;;;; a character, a foreground and background colour (#xRRGGBB) and a bold bit -- under a
-;;;; lock, and marks its row dirty.  Whatever shows the grid (the glass window in desk.lisp,
-;;;; a test) takes the dirty rows with GRID-TAKE-DIRTY and reads cells with GRID-CELL.  Keys
+;;;; lock, and Lem's UPDATE-DISPLAY shows the screen it finished (two buffers, below).
+;;;; Whatever shows the grid (the glass window in desk.lisp, a test) takes the dirty rows with
+;;;; GRID-TAKE-DIRTY and reads cells with GRID-CELL.  Keys
 ;;;; go the other way with SEND-KEY.  Nothing here draws pixels or blocks the caller.
 (defpackage :lem-glass
   (:use :cl)
   (:export #:glass #:*grid* #:make-grid #:grid-cols #:grid-rows #:grid-cell
-           #:grid-take-dirty #:grid-cursor #:grid-changed-p #:grid-lock
+           #:grid-take-dirty #:grid-call-with-dirty #:grid-cursor #:grid-changed-p #:grid-lock
            #:start #:start-here #:pump #:send-key #:resize #:running-p #:*default-foreground* #:*default-background*))
 (in-package :lem-glass)
 
@@ -17,41 +18,76 @@
 (defvar *default-background* #x15181e)
 
 ;;; ---- the grid ---------------------------------------------------------------------------
+;;; TWO BUFFERS.  Lem draws a screen in many calls (clear, each line, the modelines, the
+;;; borders) and says it is done with UPDATE-DISPLAY.  It draws into the BACK cells (CHARS ...)
+;;; and marks rows PENDING; UPDATE-DISPLAY copies the pending rows to the FRONT cells (SHOWN-
+;;; ...) and marks them DIRTY, all under the lock, and the window reads only the front.  With
+;;; one buffer the window copied rows in the middle of a redisplay: M-x describe-bindings over a
+;;; split screen showed the new list beside the old divider and window (the T420 demo, 00:33).
 (defstruct (grid (:constructor %make-grid))
-  cols rows chars fgs bgs bolds dirty
-  (cursor-x 0) (cursor-y 0)
+  cols rows
+  chars fgs bgs bolds pending                   ; Lem's back buffer, and its rows drawn since
+  shown-chars shown-fgs shown-bgs shown-bolds   ; the front: the last whole screen
+  dirty                                         ; front rows changed since the window took them
+  (cursor-x 0) (cursor-y 0)                     ; Lem's, as it draws
+  (shown-x 0) (shown-y 0)                       ; the front's
   (changed nil)                         ; any row dirty since the last take
   (lock (bt2:make-lock :name "lem-glass grid")))
 
 (defun make-grid (cols rows)
-  (let ((g (%make-grid :cols cols :rows rows
-                       :chars (make-array (list rows cols) :initial-element #\Space)
-                       :fgs (make-array (list rows cols) :initial-element *default-foreground*)
-                       :bgs (make-array (list rows cols) :initial-element *default-background*)
-                       :bolds (make-array (list rows cols) :initial-element nil)
-                       :dirty (make-array rows :initial-element t))))
-    (setf (grid-changed g) t)
-    g))
+  (flet ((cells (init) (make-array (list rows cols) :initial-element init)))
+    (let ((g (%make-grid :cols cols :rows rows
+                         :chars (cells #\Space) :fgs (cells *default-foreground*)
+                         :bgs (cells *default-background*) :bolds (cells nil)
+                         :shown-chars (cells #\Space) :shown-fgs (cells *default-foreground*)
+                         :shown-bgs (cells *default-background*) :shown-bolds (cells nil)
+                         :pending (make-array rows :initial-element nil)
+                         :dirty (make-array rows :initial-element t))))
+      (setf (grid-changed g) t)
+      g)))
+
+(defun grid-publish (g)
+  "Lem's screen is whole: its pending rows and cursor become the front's (LEM-IF:UPDATE-DISPLAY)."
+  (bt2:with-lock-held ((grid-lock g))
+    (let ((p (grid-pending g)) (cols (grid-cols g)))
+      (dotimes (r (grid-rows g))
+        (when (aref p r)
+          (dotimes (c cols)
+            (setf (aref (grid-shown-chars g) r c) (aref (grid-chars g) r c)
+                  (aref (grid-shown-fgs g) r c) (aref (grid-fgs g) r c)
+                  (aref (grid-shown-bgs g) r c) (aref (grid-bgs g) r c)
+                  (aref (grid-shown-bolds g) r c) (aref (grid-bolds g) r c)))
+          (setf (aref p r) nil (aref (grid-dirty g) r) t (grid-changed g) t)))
+      (unless (and (eql (grid-shown-x g) (grid-cursor-x g)) (eql (grid-shown-y g) (grid-cursor-y g)))
+        (setf (grid-shown-x g) (grid-cursor-x g) (grid-shown-y g) (grid-cursor-y g)
+              (grid-changed g) t)))))
 
 (defvar *grid* (make-grid 80 24) "The grid Lem draws into.")
 
 (defun grid-cell (g row col)
-  "The cell at ROW, COL: (values CHAR FG BG BOLD)."
-  (values (aref (grid-chars g) row col) (aref (grid-fgs g) row col)
-          (aref (grid-bgs g) row col) (aref (grid-bolds g) row col)))
+  "The cell at ROW, COL of the last whole screen: (values CHAR FG BG BOLD)."
+  (values (aref (grid-shown-chars g) row col) (aref (grid-shown-fgs g) row col)
+          (aref (grid-shown-bgs g) row col) (aref (grid-shown-bolds g) row col)))
 
-(defun grid-cursor (g) (values (grid-cursor-x g) (grid-cursor-y g)))
+(defun grid-cursor (g) (values (grid-shown-x g) (grid-shown-y g)))
 
 (defun grid-changed-p (g) (grid-changed g))
 
+(defun %take-dirty (g)
+  (let ((rows nil) (d (grid-dirty g)))
+    (dotimes (r (length d))
+      (when (aref d r) (push r rows) (setf (aref d r) nil)))
+    (setf (grid-changed g) nil)
+    (nreverse rows)))
+
 (defun grid-take-dirty (g)
   "The rows changed since the last call, as a list, and clear the marks."
-  (bt2:with-lock-held ((grid-lock g))
-    (let ((rows nil) (d (grid-dirty g)))
-      (dotimes (r (length d))
-        (when (aref d r) (push r rows) (setf (aref d r) nil)))
-      (setf (grid-changed g) nil)
-      (nreverse rows))))
+  (bt2:with-lock-held ((grid-lock g)) (%take-dirty g)))
+
+(defun grid-call-with-dirty (g fn)
+  "FN on the rows changed since the last take (marks cleared), under the lock: its GRID-CELL
+   and GRID-CURSOR calls all read one screen, never a publish half way through."
+  (bt2:with-lock-held ((grid-lock g)) (funcall fn (%take-dirty g))))
 
 (defun %put (g row col string fg bg bold)
   (when (and (<= 0 row) (< row (grid-rows g)))
@@ -63,7 +99,7 @@
                        (aref (grid-fgs g) row c) fg
                        (aref (grid-bgs g) row c) bg
                        (aref (grid-bolds g) row c) bold))
-      (setf (aref (grid-dirty g) row) t (grid-changed g) t))))
+      (setf (aref (grid-pending g) row) t))))
 
 (defun %fill (g row col end fg bg)
   (when (< col end)
@@ -206,7 +242,7 @@
           do (%fill *grid* (+ (view-y view) r) (view-x view) (+ (view-x view) (view-width view))
                     (%fg) (%bg)))))
 
-(defmethod lem-if:update-display ((i glass)) nil)
+(defmethod lem-if:update-display ((i glass)) (grid-publish *grid*))
 ;;; Borders, as Lem's ncurses frontend draws them: a box around a floating window (its BORDER
 ;;; cells outside the view), a rule left of a tile that does not start at column 0, and one
 ;;; under a tile with no modeline.
