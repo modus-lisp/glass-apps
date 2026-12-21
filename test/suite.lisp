@@ -104,6 +104,10 @@
     (dolist (k '("d" "e" "s" "c" "r" "i" "b" "e" "-" "b" "i" "n" "d" "i" "n" "g" "s" "Return"))
       (funcall key k))
     (check "M-x describe-bindings shows the global keymap" (wait-for "global-keymap"))
+    (funcall key "g" :ctrl t)
+    (funcall key "x" :ctrl t) (funcall key "f" :ctrl t)
+    (check "C-x C-f asks for a file" (wait-for "Find File"))
+    (funcall key "g" :ctrl t)
     ;; two buffers: what Lem draws shows only once it says the screen is whole
     (let ((g (symbol-value (find-symbol "*GRID*" "LEM-GLASS")))
           (put (symbol-function (find-symbol "%PUT" "LEM-GLASS"))))

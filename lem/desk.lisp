@@ -56,17 +56,21 @@
       (start-here :cols cols :rows rows)
       (start :cols cols :rows rows)))
 
+(defun %lem-alive-p ()
+  "Whether Lem runs: its coroutine not done, or its editor thread alive."
+  (if *lem* (not (%co "COROUTINE-DONE-P" *lem*)) (running-p)))
+
 (defun lem-app (fb)
   "The Editor window: the desk's app contract, (values on-key on-pointer tick copy-p close
    resize text-p)."
   (let ((tm (glass-term:make-terminal :cols 20 :rows 4 :ppem 15 :font (%font) :nerd-font nil
                                       :pty (lambda (s) (declare (ignore s)) nil)))
-        (ctrl nil) (meta nil) (shift nil) (super nil))
+        (ctrl nil) (meta nil) (shift nil) (super nil) (esc nil))
     (glass-term:resize-terminal-px tm (glass:fb-width fb) (glass:fb-height fb))
     (setf (glass-term:terminal-fb tm) fb
           (glass-term::terminal-drawn-chars tm) nil)
     (glass:fb-fill fb *default-background*)
-    (if (running-p)
+    (if (%lem-alive-p)
         (resize (glass-term::terminal-cols tm) (glass-term::terminal-rows tm))
         (%start-lem (glass-term::terminal-cols tm) (glass-term::terminal-rows tm)))
     (values
@@ -78,9 +82,18 @@
              ((not down) nil)
              (t (multiple-value-bind (sym kind) (%keysym->sym ks)
                   (when sym
-                    (send-key (if (and ctrl (= (length sym) 1)) (string-downcase sym) sym)
-                              :ctrl (or ctrl (eq kind :ctrl)) :meta meta :super super
-                              :shift (and shift (eq kind t))))))))
+                    ;; Lem gone (it ended, or an error took it down): the next key starts it again
+                    (unless (%lem-alive-p)
+                      (%start-lem (glass-term::terminal-cols tm) (glass-term::terminal-rows tm)))
+                    (cond
+                      ;; ESCAPE, THEN A KEY: Meta and that key, as in Emacs, for a keyboard
+                      ;; whose Alt the desk does not see; Escape twice is Escape
+                      ((and (equal sym "Escape") (not (or ctrl meta super)) (not esc)) (setf esc t))
+                      (t (send-key (if (and ctrl (= (length sym) 1)) (string-downcase sym) sym)
+                                   :ctrl (or ctrl (eq kind :ctrl))
+                                   :meta (or meta (and esc (not (equal sym "Escape"))))
+                                   :super super :shift (and shift (eq kind t)))
+                         (setf esc nil))))))))
      nil
      (lambda ()
        (%run-due-timers)
